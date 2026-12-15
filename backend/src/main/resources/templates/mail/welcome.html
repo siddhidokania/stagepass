@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome to StagePass</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f4f7;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#18181b;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;padding:24px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;">
+      <tr>
+        <td style="background:#09090b;padding:24px 28px;">
+          <span style="font-size:20px;font-weight:700;color:#ffffff;">Stage<span style="color:#34d399;">Pass</span></span>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:32px 28px 8px;">
+          <h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;">Welcome, <span th:text="${firstName}">Asha</span>!</h1>
+          <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#3f3f46;">
+            Your StagePass account is ready. You can now book seats for live shows, keep every ticket in one place
+            and get your e-tickets straight to this inbox.
+          </p>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;">
+            <tr><td style="padding:6px 0;font-size:14px;color:#3f3f46;">&#127903;&nbsp; Pick your seats on a live seat map, held for you for 5 minutes</td></tr>
+            <tr><td style="padding:6px 0;font-size:14px;color:#3f3f46;">&#128233;&nbsp; Get each ticket by email, with a QR code to show at the gate</td></tr>
+            <tr><td style="padding:6px 0;font-size:14px;color:#3f3f46;">&#8617;&nbsp; Cancel up to 2 hours before the show from My bookings</td></tr>
+          </table>
+          <a th:href="${eventsUrl}" href="#" style="display:inline-block;background:#10b981;color:#09090b;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:10px;">Browse events</a>
+          <a th:href="${bookingsUrl}" href="#" style="display:inline-block;margin-left:8px;color:#059669;text-decoration:none;font-weight:600;font-size:15px;padding:12px 8px;">My bookings &rarr;</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px 28px 28px;font-size:12px;line-height:1.6;color:#71717a;">
+          You are receiving this because an account was created on StagePass with this email address.
+          If that wasn't you, you can ignore this email.<br>
+          &copy; <span th:text="${year}">2026</span> StagePass
+        </td>
+      </tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

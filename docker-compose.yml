@@ -1,0 +1,105 @@
+name: stagepass
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stagepass-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stagepass
+      POSTGRES_USER: stagepass
+      POSTGRES_PASSWORD: stagepass
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stagepass -d stagepass"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: stagepass-redis
+    restart: unless-stopped
+    # Ex = publish key-expiry events so lapsed seat holds are broadcast instantly.
+    command: ["redis-server", "--notify-keyspace-events", "Ex", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: stagepass-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"   # web inbox: http://localhost:8025
+      - "1025:1025"   # SMTP
+    environment:
+      MP_MAX_MESSAGES: 500
+
+  backend:
+    build:
+      context: ./backend
+    container_name: stagepass-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stagepass
+      SPRING_DATASOURCE_USERNAME: stagepass
+      SPRING_DATASOURCE_PASSWORD: stagepass
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      SEAT_HOLD_TTL_SECONDS: 300
+      HOLD_RATE_LIMIT_ENABLED: ${HOLD_RATE_LIMIT_ENABLED:-true}
+      HOLD_RATE_LIMIT_PER_MINUTE: ${HOLD_RATE_LIMIT_PER_MINUTE:-20}
+      # Signs login tokens. Fine for local use; set your own 32+ character JWT_SECRET anywhere else.
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-stagepass-jwt-secret-change-me-0123456789}
+      # Email. By default every email lands in the Mailpit inbox at http://localhost:8025.
+      # To deliver to real inboxes (e.g. Gmail SMTP), copy .env.example to .env and fill it in.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-StagePass Tickets <tickets@stagepass.local>}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080
+        NEXT_PUBLIC_WS_URL: ws://localhost:8080/ws
+    container_name: stagepass-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres-data:

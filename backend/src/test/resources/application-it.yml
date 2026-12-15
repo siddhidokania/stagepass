@@ -1,0 +1,20 @@
+# Integration-test profile: real PostgreSQL + Redis (docker compose up -d postgres redis)
+spring:
+  datasource:
+    url: ${IT_DATASOURCE_URL:jdbc:postgresql://localhost:5432/stagepass}
+    username: ${IT_DATASOURCE_USERNAME:stagepass}
+    password: ${IT_DATASOURCE_PASSWORD:stagepass}
+  data:
+    redis:
+      host: ${IT_REDIS_HOST:localhost}
+      port: ${IT_REDIS_PORT:6379}
+
+stagepass:
+  rate-limit:
+    enabled: false
+  seed:
+    enabled: false
+  mail:
+    enabled: false
+  redis:
+    keyspace-notifications-enabled: true

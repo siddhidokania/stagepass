@@ -1,0 +1,14 @@
+# Local secrets (SMTP password, JWT secret)
+.env
+# Backend
+backend/target/
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/*.tsbuildinfo
+frontend/.env*.local
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.iml
