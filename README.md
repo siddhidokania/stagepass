@@ -357,12 +357,43 @@ WebSocket payload:
   "updates": [ { "seatId": "…", "status": "HELD", "expiresAt": "2026-12-12T14:45:17Z" } ] }
 ```
 
+## Deploy it (free tier)
+
+The live demo runs entirely on free plans:
+
+| Piece | Host | Why |
+|---|---|---|
+| Next.js frontend | **Vercel** | Zero-config Next.js hosting |
+| Spring Boot API | **Render** web service (Docker, Singapore) | Runs the `backend/Dockerfile` as is; 512 MB is enough with the JVM flags in `render.yaml` |
+| Redis | **Render Key Value** (free) | Private network next to the API |
+| PostgreSQL | **Neon** (free, Singapore) | Unlike Render's free Postgres it does not expire after 30 days |
+| Email | **Brevo** SMTP relay on port 2525 | Render's free tier blocks ports 25, 465 and 587, so Gmail SMTP can't be used there |
+
+1. **Neon:** create a project in AWS Singapore with a database named `stagepass`. From *Connect*, take the pooled
+   host and build `jdbc:postgresql://<pooled-host>/stagepass?sslmode=require`; keep the role name and password.
+   Flyway creates the schema and seeds the events on first boot.
+2. **Brevo:** create a free account, verify your sender address under *Senders*, and create an SMTP key under
+   *SMTP & API*. The SMTP login shown there is `MAIL_USERNAME`, the key is `MAIL_PASSWORD`.
+3. **Render:** *New → Blueprint*, pick this repo. `render.yaml` creates `stagepass-api` and `stagepass-redis` and asks
+   for the Neon and Brevo values, `MAIL_FROM` (e.g. `StagePass Tickets <you@gmail.com>`) and, for now,
+   `CORS_ALLOWED_ORIGINS` / `APP_URL` (fill in after step 4). A random `JWT_SECRET` is generated for you.
+4. **Vercel:** import the repo with root directory `frontend` and set
+   `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com` and `NEXT_PUBLIC_WS_URL=wss://<your-api>.onrender.com/ws`.
+5. Back on Render, set `CORS_ALLOWED_ORIGINS` and `APP_URL` to the Vercel URL and redeploy.
+
+Free Render services sleep after 15 idle minutes and take about a minute to wake. The `Keep API warm` GitHub Action
+pings `/actuator/health/liveness` every 10 minutes to avoid that; set the repository variable `STAGEPASS_API_URL`
+if your API URL differs from `https://stagepass-api.onrender.com`. The liveness probe skips the database, so Neon
+can still scale to zero.
+
 ## Configuration (backend environment variables)
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | `jdbc:postgresql://localhost:5432/stagepass`, `stagepass`, `stagepass` | PostgreSQL |
 | `SPRING_DATA_REDIS_HOST` / `_PORT` | `localhost` / `6379` | Redis |
+| `SPRING_DATA_REDIS_URL` | unset | Full Redis URL (`redis://` or `rediss://`); overrides host and port |
+| `PORT` / `SERVER_PORT` | `8080` | HTTP port (`SERVER_PORT` wins; `PORT` is what hosts like Render set) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated origins for REST and WebSocket |
 | `SEAT_HOLD_TTL_SECONDS` | `300` | Hold duration |
 | `MAX_SEATS_PER_HOLD` | `10` | Max seats per hold request |
@@ -370,6 +401,7 @@ WebSocket payload:
 | `REDIS_KEYSPACE_NOTIFICATIONS` | `true` | Broadcast hold expiries via Redis `Ex` events |
 | `SEED_DATA` | `true` | Seed 3 events on first boot (only when `events` is empty) |
 | `DB_POOL_SIZE` | `30` | Hikari pool size |
+| `DB_MIN_IDLE` / `DB_IDLE_TIMEOUT_MS` | `5` / `600000` | Idle connections kept open, and how long before extras close |
 | `JWT_SECRET` | local-dev value | HMAC key for login tokens, 32+ bytes. **Set your own outside local development** |
 | `JWT_TTL_HOURS` | `24` | How long a sign-in lasts |
 | `MAIL_HOST` / `MAIL_PORT` | `localhost` / `1025` (compose: `mailpit`) | SMTP server |

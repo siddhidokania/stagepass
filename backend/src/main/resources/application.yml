@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:${PORT:8080}}
   shutdown: graceful
 
 spring:
@@ -14,7 +14,8 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:stagepass}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:30}
-      minimum-idle: 5
+      minimum-idle: ${DB_MIN_IDLE:5}
+      idle-timeout: ${DB_IDLE_TIMEOUT_MS:600000}
       connection-timeout: 10000
   jpa:
     open-in-view: false

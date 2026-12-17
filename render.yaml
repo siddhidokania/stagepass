@@ -1,0 +1,70 @@
+# Render Blueprint for the StagePass backend (Spring Boot API + Redis).
+# PostgreSQL lives on Neon (free, does not expire) and the frontend on Vercel. See "Deploy it" in the README.
+services:
+  - type: web
+    name: stagepass-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health/liveness
+    autoDeploy: true
+    envVars:
+      # Fits Spring Boot into the 512 MB free instance.
+      - key: JAVA_OPTS
+        value: -XX:MaxRAMPercentage=60 -XX:+UseSerialGC -Xss512k -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1
+      # Render terminates TLS in front of the app; trust its X-Forwarded-* headers so the rate limiter sees real client IPs.
+      - key: SERVER_FORWARD_HEADERS_STRATEGY
+        value: native
+      # Neon connection, e.g. jdbc:postgresql://ep-xxx-pooler.ap-southeast-1.aws.neon.tech/stagepass?sslmode=require
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "5"
+      # Close idle connections after a minute so Neon's free compute can scale to zero between visitors.
+      - key: DB_MIN_IDLE
+        value: "0"
+      - key: DB_IDLE_TIMEOUT_MS
+        value: "60000"
+      - key: SPRING_DATA_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: stagepass-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # Your Vercel URL(s), comma separated, e.g. https://stagepass.vercel.app
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: APP_URL
+        sync: false
+      # Render's free tier blocks SMTP ports 25/465/587, so mail goes through Brevo's relay on port 2525.
+      - key: MAIL_HOST
+        value: smtp-relay.brevo.com
+      - key: MAIL_PORT
+        value: "2525"
+      - key: MAIL_SMTP_AUTH
+        value: "true"
+      - key: MAIL_SMTP_STARTTLS
+        value: "true"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      # Must be a sender address verified in Brevo, e.g. StagePass Tickets <you@gmail.com>
+      - key: MAIL_FROM
+        sync: false
+
+  - type: keyvalue
+    name: stagepass-redis
+    plan: free
+    region: singapore
+    # Seat holds are short-lived; never evict them early.
+    maxmemoryPolicy: noeviction
+    # Empty list = reachable only from services in this Render account.
+    ipAllowList: []

@@ -44,7 +44,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; 
       },
     });
   } catch {
-    throw new ApiError(0, "Cannot reach the StagePass API. Is the backend running on " + API_URL + "?");
+    throw new ApiError(
+      0,
+      API_URL.includes("localhost")
+        ? "Cannot reach the StagePass API. Is the backend running on " + API_URL + "?"
+        : "Cannot reach the StagePass API. If it was asleep it can take up to a minute to wake up, so please try again shortly.",
+    );
   }
   const text = await res.text();
   const json = text ? safeParse(text) : undefined;
