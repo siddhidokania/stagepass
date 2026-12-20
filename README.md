@@ -359,6 +359,8 @@ WebSocket payload:
 
 ## Deploy it (free tier)
 
+**Live demo:** https://stagepass-xi.vercel.app (API: https://stagepass-api-cr9m.onrender.com/swagger-ui.html)
+
 The live demo runs entirely on free plans:
 
 | Piece | Host | Why |
@@ -383,7 +385,7 @@ The live demo runs entirely on free plans:
 
 Free Render services sleep after 15 idle minutes and take about a minute to wake. The `Keep API warm` GitHub Action
 pings `/actuator/health/liveness` every 10 minutes to avoid that; set the repository variable `STAGEPASS_API_URL`
-if your API URL differs from `https://stagepass-api.onrender.com`. The liveness probe skips the database, so Neon
+if your API URL differs from the one in `.github/workflows/keep-warm.yml`. The liveness probe skips the database, so Neon
 can still scale to zero.
 
 ## Configuration (backend environment variables)
