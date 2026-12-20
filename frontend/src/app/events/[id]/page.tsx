@@ -4,16 +4,17 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, CalendarDays, Fingerprint, Lock, MapPin, Ticket, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, Fingerprint, Heart, Lock, MapPin, Ticket, Users } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { MAX_SEATS } from "@/lib/config";
-import { formatEventDate, seatLabel } from "@/lib/format";
+import { CATEGORY_STYLES, formatEventDate, seatLabel } from "@/lib/format";
 import { getSessionId, shortSession } from "@/lib/session";
-import type { BookingResponse, SeatView } from "@/lib/types";
+import type { BookingResponse, EventCategory, SeatView } from "@/lib/types";
 import { useSeatSync } from "@/hooks/useSeatSync";
 import { SeatMap } from "@/components/SeatMap";
 import { CheckoutBar } from "@/components/CheckoutBar";
 import { CheckoutModal } from "@/components/CheckoutModal";
+import { WishlistButton } from "@/components/WishlistButton";
 import { SyncBadge } from "@/components/SyncBadge";
 import { useToast } from "@/components/Toast";
 
@@ -174,7 +175,10 @@ export default function EventSeatPage() {
             </div>
             {event ? (
               <>
-                <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{event.title}</h1>
+                <div className="mt-3 flex items-start gap-3">
+                  <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">{event.title}</h1>
+                  <WishlistButton eventId={event.id} title={event.title} size="sm" className="mt-1 shrink-0" />
+                </div>
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-zinc-400">
                   <span className="flex items-center gap-1.5">
                     <MapPin className="h-4 w-4 text-zinc-500" /> {event.venue}
@@ -182,6 +186,12 @@ export default function EventSeatPage() {
                   <span className="flex items-center gap-1.5">
                     <CalendarDays className="h-4 w-4 text-zinc-500" /> {formatEventDate(event.eventDate)} IST
                   </span>
+                  <CategoryLink category={event.category} city={event.city} />
+                  {event.interestedCount > 0 && (
+                    <span className="flex items-center gap-1.5 text-rose-200/80">
+                      <Heart className="h-4 w-4 text-rose-300/70" /> {event.interestedCount} interested
+                    </span>
+                  )}
                 </div>
               </>
             ) : (
@@ -256,5 +266,21 @@ function Stat({ icon, label, value, tone }: { icon: React.ReactNode; label: stri
         {value}
       </motion.p>
     </div>
+  );
+}
+
+/** "Comedy · Mumbai", linking back to the home page filtered to more of the same. */
+function CategoryLink({ category, city }: { category: EventCategory; city: string }) {
+  const style = CATEGORY_STYLES[category];
+  if (!style) return null;
+  return (
+    <Link
+      href={`/?category=${category.toLowerCase()}&city=${encodeURIComponent(city)}`}
+      className="flex items-center gap-1.5 transition hover:text-white"
+      title={`More ${style.label.toLowerCase()} in ${city}`}
+    >
+      <style.icon className="h-4 w-4 text-zinc-500" />
+      {style.label} · {city}
+    </Link>
   );
 }

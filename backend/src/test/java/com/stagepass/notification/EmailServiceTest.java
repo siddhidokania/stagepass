@@ -149,7 +149,7 @@ class EmailServiceTest {
                 "JLN Stadium, New Delhi", Instant.parse("2027-01-04T14:00:00Z"), "linear-gradient(#000,#fff)",
                 List.of(new BookedSeat(UUID.randomUUID(), "A", 1, SeatTier.VIP, new BigDecimal("2500.00")),
                         new BookedSeat(UUID.randomUUID(), "B", 2, SeatTier.GOLD, new BigDecimal("1500.00"))),
-                new BigDecimal("4000.00"), "INR", "Asha Rao", "asha@example.com", NOW,
+                new BigDecimal("4000.00"), BigDecimal.ZERO, null, new BigDecimal("4000.00"), "INR", "Asha Rao", "asha@example.com", NOW,
                 status == BookingStatus.CANCELLED ? NOW : null, status == BookingStatus.CONFIRMED);
     }
 

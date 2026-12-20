@@ -84,6 +84,11 @@ export function ETicket({ booking }: { booking: BookingResponse }) {
             </Field>
             <Field label="Amount paid">
               <span className="text-xl font-semibold text-white">{formatPrice(booking.totalAmount)}</span>
+              {booking.couponCode && booking.discountAmount > 0 && (
+                <span className="mt-0.5 block text-xs text-emerald-300">
+                  Saved {formatPrice(booking.discountAmount)} with <span className="font-mono font-semibold">{booking.couponCode}</span>
+                </span>
+              )}
             </Field>
           </div>
 

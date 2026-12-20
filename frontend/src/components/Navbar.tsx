@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpenText, ChevronDown, LogIn, LogOut, Ticket, TicketCheck, UserRound } from "lucide-react";
+import { BookOpenText, ChevronDown, Heart, LogIn, LogOut, Ticket, TicketCheck, UserRound } from "lucide-react";
 import { API_URL } from "@/lib/config";
 import { useAuth } from "./AuthProvider";
 import { useToast } from "./Toast";
@@ -42,7 +42,7 @@ export function Navbar() {
     logout();
     setMenuOpen(false);
     toast.show("info", "Signed out", "See you at the next show.");
-    if (pathname?.startsWith("/my-bookings") || pathname?.startsWith("/profile") || pathname?.startsWith("/bookings")) {
+    if (pathname?.startsWith("/my-bookings") || pathname?.startsWith("/saved") || pathname?.startsWith("/profile") || pathname?.startsWith("/bookings")) {
       router.push("/");
     }
   };
@@ -71,6 +71,7 @@ export function Navbar() {
         </Link>
         <nav className="flex items-center gap-1 text-sm sm:gap-2">
           {navLink("/", "Events")}
+          {status === "authenticated" && navLink("/saved", "Saved")}
           {status === "authenticated" && navLink("/my-bookings", "My bookings")}
           <a
             href={`${API_URL}/swagger-ui.html`}
@@ -122,6 +123,7 @@ export function Navbar() {
                       <p className="truncate text-xs text-zinc-500">{user.email}</p>
                     </div>
                     <MenuLink href="/my-bookings" icon={<TicketCheck className="h-4 w-4" />} label="My bookings" />
+                    <MenuLink href="/saved" icon={<Heart className="h-4 w-4" />} label="Saved events" />
                     <MenuLink href="/profile" icon={<UserRound className="h-4 w-4" />} label="Profile & settings" />
                     <button
                       role="menuitem"

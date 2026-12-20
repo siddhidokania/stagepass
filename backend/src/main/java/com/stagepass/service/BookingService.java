@@ -10,6 +10,7 @@ import com.stagepass.dto.BookingOwner;
 import com.stagepass.dto.BookingResponse;
 import com.stagepass.dto.LiveSeatStatus;
 import com.stagepass.exception.BadRequestException;
+import com.stagepass.exception.CouponException;
 import com.stagepass.exception.HoldExpiredException;
 import com.stagepass.exception.IdempotencyConflictException;
 import com.stagepass.exception.ResourceNotFoundException;
@@ -116,7 +117,7 @@ public class BookingService {
             // Step 3: ACID transaction with @Version optimistic locking.
             BookingTransactionService.BookingRecord record;
             try {
-                record = transactionService.bookSeats(request.eventId(), seatIds, owner, key);
+                record = transactionService.bookSeats(request.eventId(), seatIds, owner, key, request.couponCode());
             } catch (ObjectOptimisticLockingFailureException e) {
                 log.info("Optimistic lock conflict booking seats {} on event {}", seatIds, request.eventId());
                 throw new SeatConflictException("Seats were booked by another request. Please reselect seats.",
@@ -126,6 +127,11 @@ public class BookingService {
                 Optional<Booking> existing = bookingRepository.findByIdempotencyKey(key);
                 if (existing.isPresent()) {
                     return replay(toResponse(existing.get()), request, seatIds, owner);
+                }
+                // uq_bookings_user_coupon: the same account used this code in a parallel checkout a moment ago.
+                if (CouponService.normalize(request.couponCode()) != null) {
+                    throw new CouponException("COUPON_ALREADY_USED",
+                            "You've already used " + CouponService.normalize(request.couponCode()) + ".");
                 }
                 throw e;
             }
@@ -240,7 +246,9 @@ public class BookingService {
                                  BookingOwner owner) {
         Set<UUID> previousSeats = new HashSet<>(previous.seats().stream().map(BookedSeat::id).toList());
         if (!previous.eventId().equals(request.eventId()) || !previousSeats.equals(new HashSet<>(seatIds))
-                || !owner.email().equalsIgnoreCase(previous.userEmail())) {
+                || !owner.email().equalsIgnoreCase(previous.userEmail())
+                || !java.util.Objects.equals(CouponService.normalize(previous.couponCode()),
+                        CouponService.normalize(request.couponCode()))) {
             throw new IdempotencyConflictException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Idempotency-Key was already used for a different booking request");
         }
@@ -284,7 +292,10 @@ public class BookingService {
                 .toList();
         return new BookingResponse(booking.getId(), booking.getBookingReference(), booking.getStatus(),
                 event.getId(), event.getTitle(), event.getVenue(), event.getEventDate(), event.getBannerGradient(),
-                bookedSeats, booking.getTotalAmount(), CURRENCY, booking.getUserName(), booking.getUserEmail(),
+                bookedSeats,
+                booking.getSubtotalAmount() != null ? booking.getSubtotalAmount() : booking.getTotalAmount(),
+                booking.getDiscountAmount() != null ? booking.getDiscountAmount() : java.math.BigDecimal.ZERO,
+                booking.getCouponCode(), booking.getTotalAmount(), CURRENCY, booking.getUserName(), booking.getUserEmail(),
                 booking.getCreatedAt(), booking.getCancelledAt(),
                 booking.getStatus() == BookingStatus.CONFIRMED
                         && event.getEventDate().isAfter(Instant.now().plus(CANCELLATION_CUTOFF)));

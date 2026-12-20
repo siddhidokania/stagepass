@@ -26,6 +26,15 @@ public record BookingConfirmRequest(
 
         /** Ignored: the ticket holder is the signed-in account. Kept so older clients still validate. */
         @Size(max = 255)
-        String userEmail
+        String userEmail,
+
+        /** Optional offer code, e.g. FIRST50. */
+        @Size(max = 30, message = "couponCode must be at most 30 characters")
+        String couponCode
 ) {
+
+    /** Older clients that don't send a coupon. */
+    public BookingConfirmRequest(UUID eventId, List<UUID> seatIds, String sessionId, String userName, String userEmail) {
+        this(eventId, seatIds, sessionId, userName, userEmail, null);
+    }
 }

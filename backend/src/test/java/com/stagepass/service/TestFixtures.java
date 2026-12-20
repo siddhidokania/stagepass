@@ -33,6 +33,7 @@ final class TestFixtures {
 
     static Event event(UUID id) {
         return Event.builder().id(id).title("Test Event").venue("Test Venue")
+                .city("Delhi").category(com.stagepass.model.EventCategory.MUSIC)
                 .eventDate(NOW.plusSeconds(86_400)).bannerGradient("linear-gradient(#000,#fff)")
                 .createdAt(NOW).build();
     }

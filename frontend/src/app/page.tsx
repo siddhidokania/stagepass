@@ -1,12 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { Activity, Database, KeyRound, ShieldCheck, Zap } from "lucide-react";
+import { Activity, Database, KeyRound, SearchX, ShieldCheck, Zap } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import type { EventSummary } from "@/lib/types";
+import type { EventCategory, EventFilters as ApiFilters, EventSort, EventSummary, FilterOptions } from "@/lib/types";
+import { CATEGORY_STYLES } from "@/lib/format";
+import { rangeFor, WHEN_OPTIONS, type WhenOption } from "@/lib/dateRanges";
 import { DemoBanner } from "@/components/DemoBanner";
 import { EventCard, EventCardSkeleton } from "@/components/EventCard";
+import { EMPTY_FILTERS, EventFilters, type FilterState } from "@/components/EventFilters";
+
+const CITY_STORAGE_KEY = "stagepass.city";
+
+/** Reads the filters out of the page URL, ignoring anything unrecognised (URLs can be typed by hand). */
+function filtersFromUrl(params: URLSearchParams): FilterState {
+  const category = (params.get("category") ?? "").toUpperCase();
+  const when = params.get("when") ?? "any";
+  const sort = params.get("sort") ?? "date";
+  const price = params.get("price") ?? "";
+  return {
+    city: params.get("city") ?? "",
+    category: category in CATEGORY_STYLES ? (category as EventCategory) : "",
+    q: params.get("q") ?? "",
+    when: WHEN_OPTIONS.some((o) => o.value === when) ? (when as WhenOption) : "any",
+    price: /^\d+$/.test(price) ? price : "",
+    sort: ["date", "price", "popular"].includes(sort) ? (sort as EventSort) : "date",
+  };
+}
+
+/** The reverse: only non-default values go in the URL, so a plain visit stays a plain "/". */
+function filtersToQuery(f: FilterState): string {
+  const params = new URLSearchParams();
+  if (f.city) params.set("city", f.city);
+  if (f.category) params.set("category", f.category.toLowerCase());
+  if (f.q.trim()) params.set("q", f.q.trim());
+  if (f.when !== "any") params.set("when", f.when);
+  if (f.price) params.set("price", f.price);
+  if (f.sort !== "date") params.set("sort", f.sort);
+  return params.toString();
+}
+
+function toApiFilters(f: FilterState): ApiFilters {
+  return {
+    city: f.city || undefined,
+    category: f.category || undefined,
+    q: f.q.trim() || undefined,
+    ...rangeFor(f.when),
+    maxPrice: f.price ? Number(f.price) : undefined,
+    sort: f.sort,
+  };
+}
 
 const PILLARS = [
   {
@@ -36,23 +81,82 @@ const PILLARS = [
 ];
 
 export default function HomePage() {
+  // useSearchParams needs a Suspense boundary so Next.js can still pre-render the rest of the page.
+  return (
+    <Suspense fallback={null}>
+      <Home />
+    </Suspense>
+  );
+}
+
+function Home() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
+  // The URL is the single source of truth for filters, so a filtered page can be bookmarked or shared.
+  const filters = useMemo(() => filtersFromUrl(new URLSearchParams(queryString)), [queryString]);
+
   const [events, setEvents] = useState<EventSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [options, setOptions] = useState<FilterOptions | null>(null);
 
+  const setFilters = useCallback(
+    (next: FilterState) => {
+      if (next.city !== filters.city) {
+        if (next.city) localStorage.setItem(CITY_STORAGE_KEY, next.city);
+        else localStorage.removeItem(CITY_STORAGE_KEY);
+      }
+      const qs = filtersToQuery(next);
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [filters.city, pathname, router],
+  );
+
+  // Like District, remember the visitor's city: a plain visit to "/" opens on the city they picked last time.
+  useEffect(() => {
+    if (queryString) return;
+    const saved = localStorage.getItem(CITY_STORAGE_KEY);
+    if (saved) router.replace(`${pathname}?${new URLSearchParams({ city: saved })}`, { scroll: false });
+    // Only on first load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    api.filterOptions().then(setOptions).catch(() => setOptions(null));
+  }, []);
+
+  /**
+   * Every request gets a number. If the filters change while a request is still on its way, its (now out-of-date)
+   * answer is ignored when it arrives, so a slow old response can never overwrite the results of a newer one.
+   */
+  const requestSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
     try {
-      setEvents(await api.listEvents());
+      const result = await api.listEvents(toApiFilters(filters));
+      if (seq !== requestSeq.current) return;
+      setEvents(result);
       setError(null);
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setError(err instanceof ApiError ? err.message : "Failed to load events");
     }
-  }, []);
+  }, [filters]);
 
   useEffect(() => {
     void load();
     const id = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(id);
   }, [load]);
+
+  const filtered = filtersToQuery({ ...filters, sort: "date" }) !== "";
+  const heading = [
+    filters.category ? CATEGORY_STYLES[filters.category].label : "Upcoming events",
+    filters.city ? `in ${filters.city}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="space-y-12">
@@ -98,14 +202,18 @@ export default function HomePage() {
 
       <DemoBanner firstEventId={events?.[0]?.id} />
 
-      <section>
-        <div className="mb-5 flex items-end justify-between">
+      <section className="space-y-5">
+        <div className="flex items-end justify-between">
           <div>
             <p className="label-caps">On sale now</p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-white">Upcoming events</h2>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-white">{heading}</h2>
           </div>
-          <p className="hidden text-xs text-zinc-500 sm:block">Availability refreshes every 5s</p>
+          <p className="hidden text-xs text-zinc-500 sm:block">
+            {events ? `${events.length} ${events.length === 1 ? "event" : "events"} · ` : ""}availability refreshes every 5s
+          </p>
         </div>
+
+        <EventFilters value={filters} options={options} onChange={setFilters} />
 
         {error && (
           <div className="glass mb-5 border-rose-400/20 p-4 text-sm text-rose-200">
@@ -120,7 +228,22 @@ export default function HomePage() {
           {events === null && !error && [0, 1, 2].map((i) => <EventCardSkeleton key={i} />)}
           {events?.map((event, i) => <EventCard key={event.id} event={event} index={i} />)}
         </div>
-        {events?.length === 0 && <p className="text-sm text-zinc-500">No events yet. The backend seeds 3 on first boot.</p>}
+        {events?.length === 0 && (
+          <div className="glass flex flex-col items-center gap-3 px-6 py-14 text-center">
+            <SearchX className="h-8 w-8 text-zinc-500" />
+            <p className="text-base font-medium text-white">
+              {filtered ? "No events match these filters" : "No upcoming events yet"}
+            </p>
+            {filtered && (
+              <>
+                <p className="max-w-sm text-sm text-zinc-400">Try another city or date, or clear the filters to see everything.</p>
+                <button onClick={() => setFilters(EMPTY_FILTERS)} className="btn-primary mt-1">
+                  Clear filters
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
