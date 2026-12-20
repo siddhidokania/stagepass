@@ -2,6 +2,8 @@ package com.stagepass.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -31,6 +33,13 @@ public class Event {
 
     @Column(nullable = false)
     private String venue;
+
+    @Column(nullable = false, length = 60)
+    private String city;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EventCategory category;
 
     @Column(name = "event_date", nullable = false)
     private Instant eventDate;

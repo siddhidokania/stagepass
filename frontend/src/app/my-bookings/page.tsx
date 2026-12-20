@@ -186,6 +186,9 @@ function BookingCard({ booking, index, onCancel }: { booking: BookingResponse; i
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
             <div className="text-xs text-zinc-500">
               <span className="font-mono text-zinc-300">{booking.bookingReference}</span> · {formatPrice(booking.totalAmount)}
+              {booking.couponCode && booking.discountAmount > 0 && (
+                <span className="text-emerald-300/80"> (saved {formatPrice(booking.discountAmount)})</span>
+              )}
             </div>
             <div className="flex gap-2">
               {booking.cancellable && (

@@ -56,6 +56,19 @@ public class Booking {
     @Builder.Default
     private List<UUID> seatIds = new ArrayList<>();
 
+    /** Sum of the seat prices, before any discount. */
+    @Column(name = "subtotal_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal subtotalAmount;
+
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    /** The offer code used, if any (upper case). */
+    @Column(name = "coupon_code", length = 30)
+    private String couponCode;
+
+    /** What the user actually paid: subtotal minus discount. */
     @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
 

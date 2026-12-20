@@ -73,6 +73,8 @@ class ConcurrencyIT {
         event = eventRepository.save(Event.builder()
                 .title("IT Event " + UUID.randomUUID())
                 .venue("Integration Arena")
+                .city("Delhi")
+                .category(com.stagepass.model.EventCategory.MUSIC)
                 .eventDate(Instant.now().plusSeconds(86_400))
                 .build());
         seats = new ArrayList<>();

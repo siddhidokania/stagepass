@@ -184,6 +184,9 @@ public class EmailService {
         ctx.setVariable("bookingsUrl", appUrl + "/my-bookings");
         ctx.setVariable("showTime", SHOW_TIME.format(b.eventDate()));
         ctx.setVariable("total", rupees(b.totalAmount()));
+        boolean discounted = b.discountAmount() != null && b.discountAmount().signum() > 0;
+        ctx.setVariable("discount", discounted ? "−" + rupees(b.discountAmount()) : null);
+        ctx.setVariable("couponCode", b.couponCode());
         ctx.setVariable("seats", b.seats().stream().map(s -> new SeatLine(s.rowLabel() + s.seatNumber(),
                 tierLabel(s), rupees(s.price()))).toList());
         ctx.setVariable("cancelledAt", b.cancelledAt() == null ? null : SHOW_TIME.format(b.cancelledAt()));

@@ -214,6 +214,23 @@ curl -s localhost:8080/api/bookings/me -H "Authorization: Bearer $TOKEN" | jq '.
   for booking, then broadcasts `AVAILABLE` so every open seat map updates live.
 * **Profile** (`/profile`) edits your name and phone number and changes your password.
 
+## Discover, save and save money
+
+Three features inspired by going-out apps such as District. [docs/DISCOVERY-COUPONS-WISHLIST.md](docs/DISCOVERY-COUPONS-WISHLIST.md)
+explains how each one works, file by file.
+
+* **City, categories, search and filters.** The home page filters by city, category (Music, Comedy, Theatre, Sports,
+  Workshops), free-text search, date (Today, This weekend, Next 7 days…) and price, and sorts by date, price or
+  popularity. Filters live in the URL (`/?city=Mumbai&category=comedy`), so a filtered page can be shared, and the
+  last city you picked is remembered. The backend builds one SQL query from whichever filters are set
+  (Spring Data JPA `Specification`).
+* **Offers and coupon codes.** Checkout lists current offers and takes a code. `FIRST50`, `STAGE200`, `VIP10` and
+  `EARLYBIRD` (only 100 uses) are seeded. A code is checked for expiry, minimum order, first-booking-only and one use
+  per account. Limited codes are used up with a single atomic `UPDATE … WHERE used_count < usage_limit`, so a
+  1-in-100 code can never be used 101 times, even with everyone pressing Pay at once. Cancelling gives the use back.
+* **Wishlist ("Interested").** A heart on every event saves it to `/saved`, and cards show how many people are
+  interested. Saving is idempotent (`PUT` / `DELETE`), so double taps and retries are harmless.
+
 ## Emails
 
 StagePass sends three emails to the address the user signed up with:
@@ -299,7 +316,7 @@ cd backend
 mvn test                                   # unit tests (Mockito): locks, rollback, idempotency, rate limiter, seeding, auth, cancel
 
 docker compose up -d postgres redis        # from the repo root
-mvn verify -Pit                            # + 10 integration tests against real PostgreSQL 16 and Redis 7
+mvn verify -Pit                            # + 15 integration tests against real PostgreSQL 16 and Redis 7
 ```
 
 The integration suite (`ConcurrencyIT`) fires real concurrent HTTP requests and checks that:
@@ -312,6 +329,15 @@ The integration suite (`ConcurrencyIT`) fires real concurrent HTTP requests and 
 * release only deletes locks the caller owns, and a missing `Idempotency-Key` returns `400`
 * checkout and tickets need a signed-in user (`401` otherwise), and another account gets `404` for your ticket
 * 10 concurrent cancels of one booking succeed exactly once, and the freed seat can be held and booked again
+
+`DiscoveryCouponWishlistIT` checks that:
+
+* city, category, search, price and date filters combine correctly, past events are hidden and `%` in a search is literal
+* 10 buyers racing to use a coupon limited to 3 uses get exactly 3 discounts, and the other 7 keep their seats
+  and can still pay full price
+* a discount is saved on the booking, the same account can't reuse a code, and cancelling gives the use back
+* minimum-order and first-booking-only rules are enforced, both when previewing and when paying
+* saving an event twice keeps one row, other accounts' saves are counted, and the wishlist needs sign-in
 
 Integration tests read `IT_DATASOURCE_URL` / `IT_REDIS_HOST` / `IT_REDIS_PORT` when PostgreSQL or Redis are not on
 the default local ports (the compose file publishes PostgreSQL on host port `5433`).
@@ -334,7 +360,12 @@ npm run typecheck && npm run lint && npm run build
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/events` | Events with live counts (available, held in Redis, booked) and starting price |
+| `GET` | `/api/events?city=&category=&q=&from=&to=&maxPrice=&sort=` | Upcoming events with live counts, starting price and `interestedCount`. Every filter is optional; `sort` is `date`, `price` or `popular` |
+| `GET` | `/api/events/filters` | Cities and categories that have upcoming events, with counts |
+| `GET` | `/api/coupons` | Offers that can be used right now |
+| `POST` | `/api/coupons/preview` 🔒 | `{code, eventId, seatIds}` → `{subtotal, discount, total}`. Uses nothing up · 422 with `details.reason` |
+| `GET` | `/api/users/me/wishlist` 🔒 | My saved events, newest first (`/ids` returns just the IDs) |
+| `PUT` / `DELETE` | `/api/users/me/wishlist/{eventId}` 🔒 | Save / remove an event → 204 (idempotent) |
 | `GET` | `/api/events/{id}` | Single event summary |
 | `GET` | `/api/events/{id}/seats?sessionId=` | Live seat map. `heldByYou` flags your own holds, and `expiresAt` is the hold expiry |
 | `POST` | `/api/events/{id}/seats/hold` | `{seatIds, sessionId}` → `{heldSeatIds, expiresInSeconds: 300, expiresAt}` · 409 · 429 |
@@ -343,7 +374,7 @@ npm run typecheck && npm run lint && npm run build
 | `POST` | `/api/auth/login` | `{email, password}` → `{token, expiresAt, user}` · 401 · 429 after 5 failures |
 | `GET` / `PUT` | `/api/users/me` 🔒 | My profile / update `{fullName, phone}` |
 | `PUT` | `/api/users/me/password` 🔒 | `{currentPassword, newPassword}` → 204 |
-| `POST` | `/api/bookings/confirm` 🔒 | Header `Idempotency-Key`. 201 created · 200 replay · 400 · 401 · 409 · 422 |
+| `POST` | `/api/bookings/confirm` 🔒 | Header `Idempotency-Key`, optional `couponCode`. 201 created · 200 replay · 400 · 401 · 409 · 422 |
 | `GET` | `/api/bookings/me` 🔒 | My bookings, newest first, with `cancellable` |
 | `GET` | `/api/bookings/{reference}` 🔒 | One of my e-tickets, e.g. `SP-8F3K9A` (404 if it is not mine) |
 | `POST` | `/api/bookings/{reference}/cancel` 🔒 | Cancel and release the seats · 404 · 409 already cancelled / within 2 h of the show |
@@ -413,18 +444,25 @@ can still scale to zero.
 | `MAIL_ENABLED` | `true` | Set `false` to send no email at all |
 | `APP_URL` | `http://localhost:3000` | Base URL for links inside emails |
 
-## Database schema (Flyway `V1__init_schema.sql`, `V2__users_and_booking_owner.sql`)
+## Database schema (Flyway `V1__init_schema.sql`, `V2__users_and_booking_owner.sql`, `V3__discovery_coupons_wishlist.sql`)
 
-* `events(id uuid pk, title, venue, event_date, description, banner_gradient, created_at)`
+* `events(id uuid pk, title, venue, city, category, event_date, description, banner_gradient, created_at)`, indexed on
+  `(city, event_date)` and `(category, event_date)`
 * `seats(id uuid pk, event_id fk→events indexed, row_label varchar(5), seat_number int, tier seat_tier{VIP,GOLD,SILVER},
   price decimal(10,2), status seat_status{AVAILABLE,BOOKED}, version int, UNIQUE(event_id,row_label,seat_number))`
 * `bookings(id uuid pk, booking_reference unique, event_id fk, user_email, user_name, seat_ids jsonb,
   total_amount decimal(10,2), status booking_status{CONFIRMED,CANCELLED}, idempotency_key unique (indexed), created_at,
-  user_id fk→users, cancelled_at)`, indexed on `(user_id, created_at desc)`
+  user_id fk→users, cancelled_at, subtotal_amount, discount_amount, coupon_code)`, indexed on `(user_id, created_at desc)`,
+  with a partial unique index on `(user_id, coupon_code)` for confirmed bookings (one use of a code per account)
+* `coupons(id uuid pk, code unique, description, discount_type{PERCENT,FLAT}, discount_value, max_discount,
+  min_order_amount, usage_limit, used_count, first_booking_only, valid_from, valid_until, active)` with
+  `CHECK (used_count <= usage_limit)`
+* `wishlist_items(user_id fk→users, event_id fk→events, created_at, PRIMARY KEY(user_id, event_id))`
 * `users(id uuid pk, email unique on lower(email), full_name, phone, password_hash, created_at, updated_at)`
 
-Timestamps use `TIMESTAMPTZ` so instants are stored unambiguously in UTC. Seed pricing: Row A = VIP ₹2,500,
-Rows B–C = Gold ₹1,500, Rows D–E = Silver ₹800.
+Timestamps use `TIMESTAMPTZ` so instants are stored unambiguously in UTC. Standard seed pricing: Row A = VIP ₹2,500,
+Rows B–C = Gold ₹1,500, Rows D–E = Silver ₹800; smaller events scale these down (an open mic starts at ₹240). The seeder
+adds any catalogue event that isn't in the database yet, so existing databases pick up new events on the next deploy.
 
 ## Troubleshooting
 

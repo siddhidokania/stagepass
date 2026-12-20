@@ -39,6 +39,7 @@ public class BookingTransactionService {
     private final BookingRepository bookingRepository;
     private final EventRepository eventRepository;
     private final BookingReferenceGenerator referenceGenerator;
+    private final CouponService couponService;
     private final Clock clock;
 
     /**
@@ -49,7 +50,8 @@ public class BookingTransactionService {
      * optimistic lock failure and the whole transaction (including the booking insert) rolls back.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public BookingRecord bookSeats(UUID eventId, List<UUID> seatIds, BookingOwner owner, String idempotencyKey) {
+    public BookingRecord bookSeats(UUID eventId, List<UUID> seatIds, BookingOwner owner, String idempotencyKey,
+                                   String couponCode) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
 
@@ -69,7 +71,16 @@ public class BookingTransactionService {
         // Flush now so a version conflict surfaces here rather than at commit time.
         seatRepository.saveAllAndFlush(seats);
 
-        BigDecimal total = seats.stream().map(Seat::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal subtotal = seats.stream().map(Seat::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // Use the coupon up inside this same transaction: if anything below fails, the use is rolled back too.
+        BigDecimal discount = BigDecimal.ZERO;
+        String appliedCode = null;
+        if (CouponService.normalize(couponCode) != null) {
+            CouponService.Redemption redemption = couponService.redeem(couponCode, subtotal, owner.userId());
+            discount = redemption.discount();
+            appliedCode = redemption.code();
+        }
         List<Seat> ordered = seats.stream()
                 .sorted(Comparator.comparing(Seat::getRowLabel).thenComparing(Seat::getSeatNumber))
                 .toList();
@@ -81,7 +92,10 @@ public class BookingTransactionService {
                 .userName(owner.fullName().trim())
                 .userEmail(owner.email().trim().toLowerCase())
                 .seatIds(ordered.stream().map(Seat::getId).toList())
-                .totalAmount(total)
+                .subtotalAmount(subtotal)
+                .discountAmount(discount)
+                .couponCode(appliedCode)
+                .totalAmount(subtotal.subtract(discount))
                 .status(BookingStatus.CONFIRMED)
                 .idempotencyKey(idempotencyKey)
                 .createdAt(Instant.now(clock))
@@ -121,6 +135,9 @@ public class BookingTransactionService {
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancelledAt(now);
         bookingRepository.saveAndFlush(booking);
+        if (booking.getCouponCode() != null) {
+            couponService.release(booking.getCouponCode());
+        }
 
         List<Seat> ordered = seats.stream()
                 .sorted(Comparator.comparing(Seat::getRowLabel).thenComparing(Seat::getSeatNumber))

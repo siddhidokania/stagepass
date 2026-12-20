@@ -7,8 +7,12 @@ import type {
   UserProfile,
   BookingResponse,
   ConfirmBookingRequest,
+  Coupon,
+  CouponPreview,
+  EventFilters,
   EventSeatMap,
   EventSummary,
+  FilterOptions,
   SeatHoldResponse,
   SeatReleaseResponse,
 } from "./types";
@@ -74,8 +78,47 @@ function safeParse(text: string): unknown {
 }
 
 export const api = {
-  async listEvents(): Promise<EventSummary[]> {
-    return (await request<EventSummary[]>("/api/events")).data;
+  /** Searches events. Only filters that are set are sent, e.g. /api/events?city=Mumbai&category=COMEDY */
+  async listEvents(filters: EventFilters = {}): Promise<EventSummary[]> {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+    });
+    const qs = params.toString();
+    return (await request<EventSummary[]>(`/api/events${qs ? `?${qs}` : ""}`)).data;
+  },
+
+  async filterOptions(): Promise<FilterOptions> {
+    return (await request<FilterOptions>("/api/events/filters")).data;
+  },
+
+  async coupons(): Promise<Coupon[]> {
+    return (await request<Coupon[]>("/api/coupons")).data;
+  },
+
+  async previewCoupon(code: string, eventId: string, seatIds: string[]): Promise<CouponPreview> {
+    return (
+      await request<CouponPreview>("/api/coupons/preview", {
+        method: "POST",
+        body: JSON.stringify({ code, eventId, seatIds }),
+      })
+    ).data;
+  },
+
+  async wishlist(): Promise<EventSummary[]> {
+    return (await request<EventSummary[]>("/api/users/me/wishlist")).data;
+  },
+
+  async wishlistIds(): Promise<string[]> {
+    return (await request<string[]>("/api/users/me/wishlist/ids")).data;
+  },
+
+  async saveEvent(eventId: string): Promise<void> {
+    await request<void>(`/api/users/me/wishlist/${eventId}`, { method: "PUT" });
+  },
+
+  async unsaveEvent(eventId: string): Promise<void> {
+    await request<void>(`/api/users/me/wishlist/${eventId}`, { method: "DELETE" });
   },
 
   async getSeatMap(eventId: string, sessionId?: string): Promise<EventSeatMap> {

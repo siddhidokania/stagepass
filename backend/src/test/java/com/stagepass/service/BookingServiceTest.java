@@ -111,7 +111,7 @@ class BookingServiceTest {
         when(seatLockService.owners(eventId, request.seatIds()))
                 .thenReturn(Map.of(seat1.getId(), "sess", seat2.getId(), "sess"));
         Booking booking = booking();
-        when(transactionService.bookSeats(eventId, request.seatIds(), OWNER, KEY))
+        when(transactionService.bookSeats(eventId, request.seatIds(), OWNER, KEY, null))
                 .thenReturn(new BookingTransactionService.BookingRecord(booking, event, List.of(seat1, seat2)));
 
         BookingService.ConfirmResult result = service.confirm(KEY, request, OWNER);
@@ -183,7 +183,7 @@ class BookingServiceTest {
     void optimisticLockFailureBecomesSeatConflict() {
         when(seatLockService.owners(eventId, request.seatIds()))
                 .thenReturn(Map.of(seat1.getId(), "sess", seat2.getId(), "sess"));
-        when(transactionService.bookSeats(any(), anyList(), any(), any()))
+        when(transactionService.bookSeats(any(), anyList(), any(), any(), any()))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Seat.class, seat1.getId()));
 
         assertThatThrownBy(() -> service.confirm(KEY, request, OWNER)).isInstanceOf(SeatConflictException.class);
@@ -248,6 +248,7 @@ class BookingServiceTest {
                 .userName("Asha Rao")
                 .userEmail("asha@example.com")
                 .seatIds(List.of(seat1.getId(), seat2.getId()))
+                .subtotalAmount(new BigDecimal("3000.00"))
                 .totalAmount(new BigDecimal("3000.00"))
                 .status(BookingStatus.CONFIRMED)
                 .idempotencyKey(KEY)

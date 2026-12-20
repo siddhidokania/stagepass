@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowRight, CalendarDays, Lock, MapPin, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Heart, Lock, MapPin, Users } from "lucide-react";
 import type { EventSummary } from "@/lib/types";
-import { formatEventDate, formatPrice, formatShortDate } from "@/lib/format";
+import { CATEGORY_STYLES, formatEventDate, formatPrice, formatShortDate } from "@/lib/format";
+import { WishlistButton } from "./WishlistButton";
 
 export function EventCard({ event, index }: { event: EventSummary; index: number }) {
   const { day, month } = formatShortDate(event.eventDate);
   const soldPct = event.totalSeats ? Math.round((event.bookedSeats / event.totalSeats) * 100) : 0;
   const soldOut = event.availableSeats === 0 && event.heldSeats === 0;
   const fewLeft = !soldOut && event.availableSeats <= 10;
+  const category = CATEGORY_STYLES[event.category];
 
   return (
     <motion.article
@@ -30,12 +32,23 @@ export function EventCard({ event, index }: { event: EventSummary; index: number
           <span className="text-xl font-bold leading-none text-white">{day}</span>
           <span className="text-[10px] font-semibold tracking-widest text-white/80">{month}</span>
         </div>
-        <div className="absolute right-4 top-4 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md">
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+        <WishlistButton eventId={event.id} title={event.title} className="absolute right-4 top-4" />
+        <div className="absolute bottom-3 left-4 flex items-center gap-2">
+          {category && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md ${category.chip}`}
+            >
+              <category.icon className="h-3 w-3" />
+              {category.label}
+            </span>
+          )}
+          <span className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+            </span>
+            LIVE
           </span>
-          LIVE
         </div>
       </div>
 
@@ -51,6 +64,12 @@ export function EventCard({ event, index }: { event: EventSummary; index: number
               <CalendarDays className="h-4 w-4 shrink-0 text-zinc-500" />
               {formatEventDate(event.eventDate)} IST
             </p>
+            {event.interestedCount > 0 && (
+              <p className="flex items-center gap-2 text-rose-200/80">
+                <Heart className="h-4 w-4 shrink-0 text-rose-300/70" />
+                {event.interestedCount} {event.interestedCount === 1 ? "person is" : "people are"} interested
+              </p>
+            )}
           </div>
         </div>
 

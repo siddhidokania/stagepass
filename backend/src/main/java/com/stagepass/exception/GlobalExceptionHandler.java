@@ -42,6 +42,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), req, Map.of("reason", ex.getReason()), null);
     }
 
+    @ExceptionHandler(CouponException.class)
+    public ResponseEntity<ApiError> handleCoupon(CouponException ex, HttpServletRequest req) {
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), req, Map.of("reason", ex.getReason()), null);
+    }
+
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ApiError> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest req) {
         ResponseEntity<ApiError> base = build(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), req,

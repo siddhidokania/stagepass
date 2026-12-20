@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CreditCard, KeyRound, Loader2, Lock, Mail, User, X } from "lucide-react";
+import { BadgePercent, Check, CreditCard, KeyRound, Loader2, Lock, Mail, User, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "@/lib/api";
-import type { BookingResponse, EventSummary, SeatView } from "@/lib/types";
+import type { BookingResponse, Coupon, CouponPreview, EventSummary, SeatView } from "@/lib/types";
 import { formatCountdown, formatPrice, seatLabel, TIER_STYLES } from "@/lib/format";
 import { uuidv4 } from "@/lib/uuid";
 import { useCountdown } from "@/hooks/useCountdown";
@@ -43,13 +43,53 @@ export function CheckoutModal({
   const idempotencyKey = useRef<string>("");
   const payButton = useRef<HTMLButtonElement>(null);
 
+  // Offers. `applied` is the server's answer to "what would this code save me?" (nothing is used up until Pay).
+  const [offers, setOffers] = useState<Coupon[]>([]);
+  const [couponInput, setCouponInput] = useState("");
+  const [applied, setApplied] = useState<CouponPreview | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+
   useEffect(() => {
     if (open) {
       idempotencyKey.current = uuidv4();
       setError(null);
+      setApplied(null);
+      setCouponInput("");
+      setCouponError(null);
+      api.coupons().then(setOffers).catch(() => setOffers([]));
       setTimeout(() => payButton.current?.focus(), 50);
     }
   }, [open]);
+
+  /**
+   * Changing the coupon changes what the Pay request will contain, so it must get a fresh Idempotency-Key: the server
+   * refuses to reuse a key for a different request (that is how it tells a retry apart from a new purchase).
+   */
+  const applyCoupon = async (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code || seats.length === 0) return;
+    setApplying(true);
+    setCouponError(null);
+    try {
+      const preview = await api.previewCoupon(code, event.id, seats.map((s) => s.id));
+      setApplied(preview);
+      setCouponInput(preview.code);
+      idempotencyKey.current = uuidv4();
+    } catch (err) {
+      setApplied(null);
+      setCouponError(errorMessage(err, "That code couldn't be applied."));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setApplied(null);
+    setCouponInput("");
+    setCouponError(null);
+    idempotencyKey.current = uuidv4();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +100,9 @@ export function CheckoutModal({
 
   const earliestExpiry = seats.map((s) => s.expiresAt).filter((x): x is string => Boolean(x)).sort()[0];
   const remaining = useCountdown(open ? earliestExpiry : null, clockOffsetMs);
-  const total = seats.reduce((sum, s) => sum + s.price, 0);
+  const subtotal = seats.reduce((sum, s) => sum + s.price, 0);
+  const discount = applied?.discount ?? 0;
+  const total = subtotal - discount;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +115,7 @@ export function CheckoutModal({
           eventId: event.id,
           seatIds: seats.map((s) => s.id),
           sessionId,
+          couponCode: applied?.code,
         },
         idempotencyKey.current,
       );
@@ -83,6 +126,12 @@ export function CheckoutModal({
         setError("Your sign-in expired. Please sign in again; your seats are still held.");
       } else if (apiErr?.status === 409) {
         onHoldLost(apiErr.message);
+      } else if (apiErr?.status === 422 && applied) {
+        // The coupon stopped working between Apply and Pay (e.g. it just ran out). Seats are still held.
+        setApplied(null);
+        idempotencyKey.current = uuidv4();
+        setCouponError(apiErr.message);
+        setError("The offer was removed. Your seats are still held, so you can pay the full price or try another code.");
       } else if (apiErr?.isNetworkError) {
         setError("Network error. Your seats are still held — retrying is safe, it uses the same Idempotency-Key.");
       } else {
@@ -145,12 +194,29 @@ export function CheckoutModal({
                     </span>
                   ))}
                 </div>
+                {applied && (
+                  <div className="mt-3 space-y-1 border-t border-white/[0.06] pt-3 text-sm">
+                    <div className="flex justify-between text-zinc-400">
+                      <span>Subtotal</span>
+                      <span>{formatPrice(subtotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-300">
+                      <span>
+                        Offer <span className="font-mono font-semibold">{applied.code}</span>
+                      </span>
+                      <span>−{formatPrice(discount)}</span>
+                    </div>
+                  </div>
+                )}
                 <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-3 text-sm">
                   <span className="flex items-center gap-1.5 text-amber-200">
                     <Lock className="h-3.5 w-3.5" /> Held for{" "}
                     <span className="font-mono tabular-nums">{remaining === null ? "--:--" : formatCountdown(remaining)}</span>
                   </span>
-                  <span className="text-lg font-semibold text-white">{formatPrice(total)}</span>
+                  <span className="text-right">
+                    {applied && <span className="mr-2 text-sm text-zinc-500 line-through">{formatPrice(subtotal)}</span>}
+                    <span className="text-lg font-semibold text-white">{formatPrice(total)}</span>
+                  </span>
                 </div>
               </div>
 
@@ -181,6 +247,22 @@ export function CheckoutModal({
                   </div>
                 </div>
 
+                <OffersBox
+                  offers={offers}
+                  subtotal={subtotal}
+                  input={couponInput}
+                  onInput={(v) => {
+                    setCouponInput(v);
+                    setCouponError(null);
+                  }}
+                  applied={applied}
+                  applying={applying}
+                  error={couponError}
+                  disabled={submitting}
+                  onApply={applyCoupon}
+                  onRemove={removeCoupon}
+                />
+
               {error && (
                 <div className="rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2.5 text-sm text-rose-200">{error}</div>
               )}
@@ -201,5 +283,105 @@ export function CheckoutModal({
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+interface OffersBoxProps {
+  offers: Coupon[];
+  subtotal: number;
+  input: string;
+  onInput: (value: string) => void;
+  applied: CouponPreview | null;
+  applying: boolean;
+  error: string | null;
+  disabled: boolean;
+  onApply: (code: string) => void;
+  onRemove: () => void;
+}
+
+/** Coupon code field plus the list of current offers. Tapping an offer applies it. */
+function OffersBox({ offers, subtotal, input, onInput, applied, applying, error, disabled, onApply, onRemove }: OffersBoxProps) {
+  return (
+    <div className="space-y-2.5 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <p className="label-caps flex items-center gap-1.5">
+        <BadgePercent className="h-3.5 w-3.5" /> Offers
+      </p>
+
+      {applied ? (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-200">
+              <Check className="h-4 w-4" /> {applied.code} applied, you save {formatPrice(applied.discount)}
+            </p>
+            <p className="truncate text-xs text-emerald-200/70">{applied.description}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={disabled}
+            className="shrink-0 text-xs text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <input
+            value={input}
+            onChange={(e) => onInput(e.target.value.toUpperCase())}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                // Enter applies the code instead of submitting the payment form.
+                e.preventDefault();
+                onApply(input);
+              }
+            }}
+            maxLength={30}
+            placeholder="Enter coupon code"
+            aria-label="Coupon code"
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-sm uppercase text-white placeholder:font-sans placeholder:normal-case placeholder:text-zinc-500 focus:border-emerald-400/50 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => onApply(input)}
+            disabled={!input.trim() || applying || disabled}
+            className="rounded-lg border border-white/15 px-3.5 text-sm font-medium text-white transition hover:bg-white/[0.06] disabled:opacity-40"
+          >
+            {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : "Apply"}
+          </button>
+        </div>
+      )}
+
+      {error && <p className="text-xs text-rose-300">{error}</p>}
+
+      {!applied && offers.length > 0 && (
+        <ul className="space-y-1.5">
+          {offers.map((offer) => {
+            const short = offer.minOrderAmount - subtotal;
+            return (
+              <li key={offer.code}>
+                <button
+                  type="button"
+                  onClick={() => onApply(offer.code)}
+                  disabled={applying || disabled || short > 0}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="mt-0.5 rounded border border-dashed border-emerald-300/50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-200">
+                    {offer.code}
+                  </span>
+                  <span className="min-w-0 text-xs leading-relaxed text-zinc-400">
+                    {offer.description}
+                    {short > 0 && <span className="block text-amber-300/80">Add {formatPrice(short)} more to use this</span>}
+                    {offer.usesLeft !== undefined && offer.usesLeft !== null && short <= 0 && (
+                      <span className="block text-amber-300/80">Only {offer.usesLeft} left</span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
